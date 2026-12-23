@@ -8,7 +8,7 @@ an opaque third-party prebuilt. This file is the audit trail.
 - **File:** `android/localmaven/network/mysterium/openvpn/icsopenvpn/0.7.55-myst/icsopenvpn-0.7.55-myst.aar`
 - **Coordinate:** `network.mysterium.openvpn:icsopenvpn:0.7.55-myst`
 - **Size:** ~33 MB
-- **SHA-256:** `1d42f677ff870d24f3e90efb31154b7562d418d71e1f7b03d5f729efa9aafd68`
+- **SHA-256:** `3d19e450abb5b58d9b7456e7fc1eb0f5e4eed9c7d4105f15e2ec17f654f8f37d`
 - **Gradle variant built:** `:main:assembleSkeletonOvpn23Release`
   - `skeleton` flavor = VPN core engine **without** the ics-openvpn UI.
   - `ovpn23` flavor = OpenVPN3 C++ engine + OpenSSL.
@@ -74,12 +74,21 @@ WireGuard notification (no functional/crypto change to the engine):
   into the gap. Landing between the two calls, the start found the service out of the foreground,
   `stopSelf()` brought it down while that start was still owed a `startForeground()`, and the system
   crashed the app with `ForegroundServiceDidNotStartInTimeException`. Landing just before, it was
-  stopped under the new connection. The new `StartLedger` class records the start that owns the
-  connection, taken in `startOpenVPN` rather than on delivery, so a delivered start that has not got
-  there yet still counts as later. `endVpnService()` calls `stopSelfResult()` with that owner first and
-  leaves the foreground only if the stop took, so a later start keeps the service, its notification
-  and its state listener. `StartLedger` has no Android dependencies; the plugin unit-tests it
-  against a model of the platform's start-id rules (`StartLedgerTest`).
+  stopped under the new connection. The new `StartLedger` class fixes this:
+  - `startOpenVPN` registers each OpenVPN process thread with the start that brought it up. That is
+    later than delivery, so a delivered start that has not got there yet still counts as later.
+  - When the thread ends, `openvpnStopped()` gets back that start's id. A reconnect cannot change it.
+    If a newer connection has already replaced the thread, it gets `STALE` and skips
+    `endVpnService()` entirely, as upstream's `setReplaceConnection()` intends for a replaced one.
+  - The stop decision is posted to the main thread, where `onStartCommand` runs, so no start can be
+    delivered and promoted between its two calls. It calls `stopSelfResult()` with that id first and
+    leaves the foreground only if the stop took, so a later start keeps the service, its
+    notification and its state listener.
+  - The "ignore this start request" branch keeps the running connection only while it is still
+    registered. Once it has ended, the start brings up its own, instead of holding a foreground
+    service with nothing left to stop it.
+  - `StartLedger` has no Android dependencies; the plugin unit-tests it against a model of the
+    platform's start-id rules (`StartLedgerTest`).
 - **`onRevoke()` no longer crashes a service that never connected.** The `stopVPN()` call it posts
   dereferenced `mManagement`, which only `startOpenVPN` sets. A revoke reaching an instance where that
   had not run threw `NullPointerException` on the command thread and killed the app.
