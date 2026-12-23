@@ -510,7 +510,7 @@ index a5e32d6..8bce3d6 100644
 +    // creates its own channels regardless of whether this Application class is installed.
  }
 diff --git a/main/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java b/main/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java
-index 4df6aa1..289a431 100644
+index 4df6aa1..deb65f3 100644
 --- a/main/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java
 +++ b/main/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java
 @@ -15,6 +15,7 @@ import static de.blinkt.openvpn.core.NetworkSpace.IpAddress;
@@ -537,6 +537,54 @@ index 4df6aa1..289a431 100644
  import android.system.OsConstants;
  import android.text.TextUtils;
  import android.util.Base64;
+@@ -70,7 +71,7 @@ import de.blinkt.openvpn.api.ExternalAppDatabase;
+ import de.blinkt.openvpn.core.VpnStatus.ByteCountListener;
+ import de.blinkt.openvpn.core.VpnStatus.StateListener;
+ 
+-public class OpenVPNService extends VpnService implements StateListener, Callback, ByteCountListener, IOpenVPNServiceInternal {
++public class OpenVPNService extends VpnService implements StateListener, Callback, ByteCountListener, IOpenVPNServiceInternal, StartLedger.Host {
+     public static final String START_SERVICE = "de.blinkt.openvpn.START_SERVICE";
+     public static final String START_SERVICE_STICKY = "de.blinkt.openvpn.START_SERVICE_STICKY";
+     public static final String ALWAYS_SHOW_NOTIFICATION = "de.blinkt.openvpn.NOTIFICATION_ALWAYS_VISIBLE";
+@@ -118,6 +119,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
+     private DeviceStateReceiver mDeviceStateReceiver;
+     private boolean mDisplayBytecount = false;
+     private boolean mStarting = false;
++    private final StartLedger mStarts = new StartLedger();
+     private long mConnecttime;
+     private OpenVPNManagement mManagement;
+     private final IBinder mBinder = new IOpenVPNServiceInternal.Stub() {
+@@ -237,7 +239,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
+     public void onRevoke() {
+         VpnStatus.logError(R.string.permission_revoked);
+         final OpenVPNManagement managment = mManagement;
+-        mCommandHandler.post(() -> managment.stopVPN(false));
++        // MYSTERIUM: null when no OpenVPN process ever started in this instance; it crashed the thread.
++        mCommandHandler.post(() -> {
++            if (managment != null)
++                managment.stopVPN(false);
++        });
+ 
+         endVpnService();
+     }
+@@ -274,14 +280,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
+         mDeviceStateReceiver = null;
+         ProfileManager.setConntectedVpnProfileDisconnected(this);
+         mOpenVPNThread = null;
+-        if (!mStarting) {
+-            stopForeground(!mNotificationAlwaysVisible);
+-
+-            if (!mNotificationAlwaysVisible) {
+-                stopSelf();
+-                VpnStatus.removeStateListener(this);
+-            }
+-        }
++        // MYSTERIUM: a start right after a disconnect was stopped, or crashed the app; see StartLedger.
++        if (!mStarting && mStarts.end(this, mNotificationAlwaysVisible))
++            VpnStatus.removeStateListener(this);
+     }
+ 
+     private void showNotification(final String msg, String tickerText, @NonNull String channel,
 @@ -428,19 +429,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
          nbuilder.addAction(R.drawable.ic_menu_close_clear_cancel,
                  getString(R.string.cancel_connection), disconnectPendingIntent);
@@ -633,7 +681,14 @@ index 4df6aa1..289a431 100644
  
      @RequiresApi(Build.VERSION_CODES.N_MR1)
      private void updateShortCutUsage(VpnProfile profile) {
-@@ -671,7 +664,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
+@@ -665,13 +658,18 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
+         {
+             /* we do not want to replace the running VPN */
+             VpnStatus.logInfo(R.string.ignore_vpn_start_request, mProfile.getName());
++            mStarts.takeOver(startId);
+             return;
+         }
+ 
          mProfile = vp;
          ProfileManager.setConnectedVpnProfile(this, vp);
          VpnStatus.setConnectedVPNProfile(vp.getUUIDString());
@@ -646,7 +701,15 @@ index 4df6aa1..289a431 100644
  
          String nativeLibraryDirectory = getApplicationInfo().nativeLibraryDir;
          String tmpDir;
-@@ -799,12 +796,65 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
+@@ -688,6 +686,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
+ 
+         // Set a flag that we are starting a new VPN
+         mStarting = true;
++        mStarts.takeOver(startId);
+         // Stop the previous session by interrupting the thread.
+         stopOldOpenVPNProcess(mManagement, mOpenVPNThread);
+         // An old running VPN should now be exited
+@@ -799,12 +798,65 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
      @Override
      public void onCreate() {
          super.onCreate();
@@ -712,6 +775,43 @@ index 4df6aa1..289a431 100644
      @Override
      public void onDestroy() {
          synchronized (mProcessLock) {
+diff --git a/main/src/main/java/de/blinkt/openvpn/core/StartLedger.java b/main/src/main/java/de/blinkt/openvpn/core/StartLedger.java
+new file mode 100644
+index 0000000..5b781bd
+--- /dev/null
++++ b/main/src/main/java/de/blinkt/openvpn/core/StartLedger.java
+@@ -0,0 +1,31 @@
++package de.blinkt.openvpn.core;
++
++/** MYSTERIUM: ends OpenVPNService only for the start that owns its connection. */
++public final class StartLedger {
++    /** The two Service calls it needs; OpenVPNService inherits both. */
++    public interface Host {
++        boolean stopSelfResult(int startId);
++
++        void stopForeground(boolean removeNotification);
++    }
++
++    private volatile int mOwner = -1;
++
++    /** Start {@code startId} brought up, or kept, the connection now running. */
++    public void takeOver(int startId) {
++        mOwner = startId;
++    }
++
++    /** Returns whether the service was stopped; a later start keeps it. */
++    public boolean end(Host host, boolean keepNotification) {
++        if (keepNotification) {
++            host.stopForeground(false);
++            return false;
++        }
++        // Stop first: a start that lands out of the foreground and is then stopped crashes the app.
++        if (!host.stopSelfResult(mOwner))
++            return false;
++        host.stopForeground(true);
++        return true;
++    }
++}
 diff --git a/main/src/main/java/de/blinkt/openvpn/core/keepVPNAlive.java b/main/src/main/java/de/blinkt/openvpn/core/keepVPNAlive.java
 index 130dc68..19580f2 100644
 --- a/main/src/main/java/de/blinkt/openvpn/core/keepVPNAlive.java

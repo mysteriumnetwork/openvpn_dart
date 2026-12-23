@@ -46,8 +46,14 @@
   had a notification on screen.
 - **Android: `ActivityNotFoundException` from `LaunchVPN`.** It no longer tries to open ics's log
   window, which cannot exist under a host app's package.
+- **Android: `ForegroundServiceDidNotStartInTimeException` on a quick reconnect.** A connect sent as
+  soon as the previous connection reported `disconnected` could reach `OpenVPNService` while it was
+  stopping itself: the app crashed, or the service stopped under the new connection. It now stops
+  only when no later start has arrived, and stops before it leaves the foreground.
+- **Android: `NullPointerException` in `OpenVPNService.onRevoke`.** A revoke that reached a service
+  that had never started a connection crashed the app.
 
-  AAR-side detail for all three: [`android/localmaven/PROVENANCE.md`](android/localmaven/PROVENANCE.md).
+  AAR-side detail for these Android fixes: [`android/localmaven/PROVENANCE.md`](android/localmaven/PROVENANCE.md).
 
 ### Added
 - **Tunnel statistics beyond Android.** `tunnelStatistics()` now works on iOS/macOS (the
