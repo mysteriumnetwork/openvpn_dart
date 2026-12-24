@@ -626,6 +626,7 @@ Ensure your app manifest requests administrator privileges:
 2. Server is reachable
 3. Firewall allows OpenVPN traffic
 4. Check logs at `%LOCALAPPDATA%\OpenVPNDart\config\openvpn.log`
+   (in an MSIX app: `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local\OpenVPNDart\config\openvpn.log`)
 
 ### iOS: Network Extension not working
 

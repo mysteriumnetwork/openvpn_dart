@@ -11,8 +11,20 @@
   logs a stop that fails.
 - **Windows: a tunnel is no longer carried over to the next launch.** The plugin used to re-attach
   at startup to a running `openvpn.exe` and report `connected`. See the two Windows fixes below.
+- **Windows: `setupTunnel()` throws when the setup fails.** It answered `false`, which the Dart side
+  dropped, so a machine left without a TAP driver was reported as set up.
 
 ### Fixed
+- **Windows: OpenVPN did not start in an app packaged as MSIX.** `connect()` failed with `OpenVPN
+  failed to start` and the TAP driver was not installed. Windows keeps what a packaged app writes to
+  `%LOCALAPPDATA%` in the package's own folder and shows it at the usual path to that app alone, so
+  `openvpn.exe` was given a config path at which it found nothing. The plugin now uses the folder's
+  real path.
+- **Windows: a failed start did not say why.** The error is now the exit code with OpenVPN's own
+  reason, which is read from its output when it fails before opening its log. The user's folder is
+  left out of it, as is text that Dart could not decode.
+- **Windows: the whole app was copied to `%LOCALAPPDATA%` on first run.** Only the six files OpenVPN
+  needs are copied now.
 - **Windows: the tunnel outlived the app.** Quitting with a tunnel up, a crash, or ending the app
   from Task Manager left `openvpn.exe` running and the machine still routed through it.
   `openvpn.exe` now runs in a kill-on-close job object, so it ends with the app however the app
