@@ -467,6 +467,8 @@ Future<String> loadConfigFromAPI() async {
 - Initializes the VPN client
 - Required before any other operations
 - iOS/macOS parameters are optional on Windows
+- On Windows it installs the TAP driver if there is none, which takes a few seconds, and throws with
+  `TAP_DRIVER_REQUIRED` in the message if that fails
 
 **`connect(String config)`**
 - Connects to VPN using the provided OpenVPN config
@@ -626,6 +628,7 @@ Ensure your app manifest requests administrator privileges:
 2. Server is reachable
 3. Firewall allows OpenVPN traffic
 4. Check logs at `%LOCALAPPDATA%\OpenVPNDart\config\openvpn.log`
+   (in an MSIX app: `%LOCALAPPDATA%\Packages\<package>\LocalCache\Local\OpenVPNDart\config\openvpn.log`)
 
 ### iOS: Network Extension not working
 

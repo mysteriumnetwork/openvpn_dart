@@ -59,7 +59,10 @@ namespace openvpn_dart
         std::string CheckSecurityFeatures();
 
         // Bundled OpenVPN setup
-        bool ExtractBundledOpenVPN();
+        // Extracts OpenVPN if any of it is missing. Returns whether it is all
+        // there.
+        bool EnsureOpenVPNFiles();
+        void ExtractBundledOpenVPN();
         std::string GetBundledOpenVPNPath();
         std::string GetPluginDataPath();
 
