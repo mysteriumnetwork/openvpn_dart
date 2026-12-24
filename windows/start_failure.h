@@ -18,7 +18,6 @@ namespace openvpn_dart
     {
         // "2026-12-24 10:56:21 "
         constexpr size_t kTimestampLength = 20;
-        constexpr size_t kMaxReasonLength = 300;
 
         std::istringstream lines(output);
         std::string line;
@@ -43,16 +42,19 @@ namespace openvpn_dart
             }
             reason = line;
         }
-        return reason.substr(0, kMaxReasonLength);
+        return reason;
     }
 
     // |message| as it may be sent to Dart.
     //
     // The codec takes only UTF-8 and throws on anything else, while Windows
     // words its errors in the system code page. |data_path| goes because it
-    // holds the user's name, and host apps report these messages.
+    // holds the user's name, and host apps report these messages. The length is
+    // cut last: cut before, a path it went through would no longer be found.
     inline std::string MessageForDart(std::string message, const std::string &data_path)
     {
+        constexpr size_t kMaxMessageLength = 1000;
+
         if (!data_path.empty())
         {
             for (size_t at = message.find(data_path); at != std::string::npos;
@@ -68,7 +70,7 @@ namespace openvpn_dart
                 c = '?';
             }
         }
-        return message;
+        return message.substr(0, kMaxMessageLength);
     }
 
 } // namespace openvpn_dart

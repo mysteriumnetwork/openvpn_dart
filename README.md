@@ -467,6 +467,8 @@ Future<String> loadConfigFromAPI() async {
 - Initializes the VPN client
 - Required before any other operations
 - iOS/macOS parameters are optional on Windows
+- On Windows it installs the TAP driver if there is none, which takes a few seconds, and throws with
+  `TAP_DRIVER_REQUIRED` in the message if that fails
 
 **`connect(String config)`**
 - Connects to VPN using the provided OpenVPN config

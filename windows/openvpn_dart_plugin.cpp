@@ -1,4 +1,5 @@
 #include "openvpn_dart_plugin.h"
+#include "bundled_files.h"
 #include "start_failure.h"
 
 #include <flutter/method_channel.h>
@@ -32,17 +33,6 @@ namespace openvpn_dart
     // How long OpenVPN is given to fail on its options or its adapter before
     // the start is taken to have worked.
     constexpr DWORD kStartCheckMs = 500;
-
-    // What OpenVPN needs to run. The same files as
-    // openvpn_dart_bundled_libraries in CMakeLists.txt.
-    constexpr const char *kBundledFiles[] = {
-        "openvpn.exe",
-        "tap-windows-installer.exe",
-        "libcrypto-3-x64.dll",
-        "libssl-3-x64.dll",
-        "libpkcs11-helper-1.dll",
-        "vcruntime140.dll",
-    };
 
     // What has been written to |pipe| so far. Does not wait for more.
     std::string ReadAvailable(HANDLE pipe)
@@ -248,7 +238,8 @@ namespace openvpn_dart
     openvpn_executable_path_ = bundled_path_ + "\\openvpn.exe";
 
     // Extract bundled OpenVPN on first run or if files are missing
-    if (!HasBundledFiles())
+    if (!HasOpenVPNFiles(bundled_path_) ||
+        !std::filesystem::exists(std::filesystem::path(bundled_path_) / kTapInstaller))
     {
       ExtractBundledOpenVPN();
     }
@@ -390,81 +381,31 @@ namespace openvpn_dart
     return dll_dir;
   }
 
-  bool OpenVpnDartPlugin::HasBundledFiles()
+  bool OpenVpnDartPlugin::EnsureOpenVPNFiles()
   {
-    for (const char *name : kBundledFiles)
+    if (!HasOpenVPNFiles(bundled_path_))
     {
-      std::error_code error;
-      if (!std::filesystem::exists(std::filesystem::path(bundled_path_) / name, error))
-      {
-        return false;
-      }
+      ExtractBundledOpenVPN();
     }
-    return true;
+    return HasOpenVPNFiles(bundled_path_);
   }
 
-  bool OpenVpnDartPlugin::ExtractBundledOpenVPN()
+  void OpenVpnDartPlugin::ExtractBundledOpenVPN()
   {
     try
     {
       std::string source = GetBundledOpenVPNPath();
-      std::string dest = bundled_path_;
-
       OutputDebugStringA(("Extracting from: " + source).c_str());
-      OutputDebugStringA(("Extracting to: " + dest).c_str());
+      OutputDebugStringA(("Extracting to: " + bundled_path_).c_str());
 
-      if (source.empty() || dest.empty())
-      {
-        OutputDebugStringA("Invalid source or destination path");
-        return false;
-      }
-
-      if (!std::filesystem::exists(source))
-      {
-        OutputDebugStringA(("Source bundle not found: " + source).c_str());
-        return false;
-      }
-
-      // Ensure destination directory exists
-      try
-      {
-        std::filesystem::create_directories(dest);
-      }
-      catch (const std::filesystem::filesystem_error &e)
-      {
-        OutputDebugStringA(("Failed to create destination directory: " + std::string(e.what())).c_str());
-        return false;
-      }
-
+      std::filesystem::create_directories(bundled_path_);
       // Only what OpenVPN needs. Without an openvpn_bundle folder the source is
-      // the app's own, and copying all of it took a hundred megabytes and
-      // failed as a whole over any one file.
-      bool copied_all = true;
-      for (const char *name : kBundledFiles)
-      {
-        std::error_code error;
-        std::filesystem::copy_file(std::filesystem::path(source) / name,
-                                   std::filesystem::path(dest) / name,
-                                   std::filesystem::copy_options::overwrite_existing, error);
-        if (error)
-        {
-          copied_all = false;
-          OutputDebugStringA(("Failed to copy " + std::string(name) + ". Error: " +
-                              std::to_string(error.value()))
-                                 .c_str());
-        }
-      }
-      return copied_all;
+      // the app's own, and copying all of it took a hundred megabytes.
+      CopyBundledFiles(source, bundled_path_);
     }
     catch (const std::exception &e)
     {
       OutputDebugStringA(("Exception in ExtractBundledOpenVPN: " + std::string(e.what())).c_str());
-      return false;
-    }
-    catch (...)
-    {
-      OutputDebugStringA("Unknown exception in ExtractBundledOpenVPN");
-      return false;
     }
   }
 
@@ -744,10 +685,7 @@ namespace openvpn_dart
     if (!std::filesystem::exists(installer_path))
     {
       OutputDebugStringA("TAP installer not found, extracting from bundle...");
-      if (!ExtractBundledOpenVPN())
-      {
-        throw std::runtime_error("Failed to extract TAP installer from bundle");
-      }
+      ExtractBundledOpenVPN();
 
       // Verify extraction succeeded
       if (!std::filesystem::exists(installer_path))
@@ -918,44 +856,23 @@ namespace openvpn_dart
         }
       }
 
-      // Just check if TAP driver is installed, don't auto-install
-      bool tap_installed = IsTAPDriverInstalled();
-
-      if (!tap_installed)
+      if (!EnsureOpenVPNFiles())
       {
-        std::string user_message = "TAP-Windows network driver is required but not installed.\n\n";
-        user_message += "Please call 'ensureTapDriver()' method to install the driver.\n\n";
-
-        if (IsWindows11OrGreater())
-        {
-          user_message += "Windows 11 Note: You may need to run as Administrator.\n";
-          user_message += "If installation fails:\n";
-          user_message += "1. Run this application as Administrator, OR\n";
-          user_message += "2. Disable Memory Integrity in Windows Security:\n";
-          user_message += "   Settings > Privacy & Security > Windows Security > Device Security > Core isolation\n";
-          user_message += "   Turn OFF 'Memory integrity', then restart your computer.";
-        }
-        else
-        {
-          user_message += "Please try one of these solutions:\n";
-          user_message += "1. Run this application as Administrator\n";
-          user_message += "2. Install TAP-Windows manually from: https://openvpn.net/community-downloads/";
-        }
-
-        OutputDebugStringA(("Initialization warning: " + user_message).c_str());
-        result->Error("TAP_DRIVER_REQUIRED", user_message);
+        result->Error("OPENVPN_NOT_FOUND", "Failed to extract the bundled OpenVPN");
         return;
       }
 
-      // Verify OpenVPN executable exists
-      if (!std::filesystem::exists(openvpn_executable_path_))
+      // Installed here if it can be, or a first run fails for want of a driver
+      // that setupTunnel, which hosts call after this, would have installed.
+      try
       {
-        if (!ExtractBundledOpenVPN())
-        {
-          result->Error("OPENVPN_NOT_FOUND",
-                        "Failed to extract bundled OpenVPN from: " + GetBundledOpenVPNPath());
-          return;
-        }
+        EnsureTAPDriver();
+      }
+      catch (const std::exception &e)
+      {
+        OutputDebugStringA(("No TAP driver: " + std::string(e.what())).c_str());
+        result->Error("TAP_DRIVER_REQUIRED", MessageForDart(e.what(), bundled_path_));
+        return;
       }
 
       result->Success(flutter::EncodableValue(true));
@@ -1053,8 +970,7 @@ namespace openvpn_dart
     else if (method == "checkTunnelConfiguration")
     {
       // On Windows, check if OpenVPN executable and TAP driver are available
-      bool configured = std::filesystem::exists(openvpn_executable_path_) &&
-                        IsTAPDriverInstalled();
+      bool configured = HasOpenVPNFiles(bundled_path_) && IsTAPDriverInstalled();
       result->Success(flutter::EncodableValue(configured));
     }
     else if (method == "removeTunnelConfiguration")
@@ -1069,7 +985,7 @@ namespace openvpn_dart
       // value, and the tunnel was reported as set up when it was not.
       try
       {
-        if (!HasBundledFiles() && !ExtractBundledOpenVPN())
+        if (!EnsureOpenVPNFiles())
         {
           throw std::runtime_error("Failed to extract the bundled OpenVPN");
         }
@@ -1102,10 +1018,10 @@ namespace openvpn_dart
       throw std::invalid_argument("OpenVPN configuration too large (> 1MB)");
     }
 
-    // Verify OpenVPN executable exists
-    if (!std::filesystem::exists(openvpn_executable_path_))
+    // Without one of its DLLs OpenVPN exits with a bare code and no reason.
+    if (!EnsureOpenVPNFiles())
     {
-      throw std::runtime_error("OpenVPN executable not found at: " + openvpn_executable_path_);
+      throw std::runtime_error("the bundled OpenVPN files are missing");
     }
 
     // Ensure previous connection is fully stopped.

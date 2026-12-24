@@ -20,6 +20,7 @@ set(PLUGIN_NAME "openvpn_dart_plugin")
 list(APPEND PLUGIN_SOURCES
   "openvpn_dart_plugin.cpp"
   "openvpn_dart_plugin.h"
+  "bundled_files.h"
   "start_failure.h"
   "stop_signal.h"
 )
@@ -90,6 +91,7 @@ FetchContent_MakeAvailable(googletest)
 # The plugin's C API is not very useful for unit testing, so build the sources
 # directly into the test binary rather than using the DLL.
 add_executable(${TEST_RUNNER}
+  test/bundled_files_test.cpp
   test/openvpn_dart_plugin_test.cpp
   test/start_failure_test.cpp
   test/stop_signal_test.cpp

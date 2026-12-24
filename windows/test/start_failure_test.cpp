@@ -40,16 +40,26 @@ namespace openvpn_dart
       EXPECT_EQ(FailureReason("2026-12-24 10:56:21 \n"), "");
     }
 
-    TEST(FailureReason, IsBounded)
-    {
-      EXPECT_EQ(FailureReason(std::string(5000, 'x')).size(), 300u);
-    }
-
     TEST(MessageForDart, LeavesOutTheDataPathWhereverItIs)
     {
       const std::string path = "C:\\Users\\someone\\AppData\\Local\\OpenVPNDart";
       EXPECT_EQ(MessageForDart("not found at: " + path + "\\openvpn.exe, " + path, path),
                 "not found at: \\openvpn.exe, ");
+    }
+
+    // Cut before the path is taken out, a message long enough for the cut to go
+    // through the path keeps the front of it, which is where the name is.
+    TEST(MessageForDart, LeavesOutADataPathThatTheLengthLimitWouldCut)
+    {
+      const std::string path = "C:\\Users\\someone\\AppData\\Local\\Packages\\Publisher.App_1234567890123"
+                               "\\LocalCache\\Local\\OpenVPNDart";
+      for (size_t before = 0; before <= 1100; ++before)
+      {
+        const std::string message = MessageForDart(
+            FailureReason(std::string(before, 'x') + " " + path + "\\config\\client.ovpn\n"), path);
+        ASSERT_EQ(message.find("someone"), std::string::npos) << "with " << before << " before it";
+        ASSERT_LE(message.size(), 1000u);
+      }
     }
 
     TEST(MessageForDart, KeepsTheMessageWhenThereIsNoDataPath)
