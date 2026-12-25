@@ -74,5 +74,16 @@ namespace openvpn_dart
       EXPECT_EQ(MessageForDart("error: \xCE\xF2\xEA\xE0\xE7", ""), "error: ?????");
     }
 
+    TEST(DcoAdaptersBusy, KnowsTheReasonOpenVpnGivesWhenAnotherProgramHasThem)
+    {
+      EXPECT_TRUE(DcoAdaptersBusy("All ovpn-dco adapters on this system are currently in use or disabled."));
+    }
+
+    TEST(DcoAdaptersBusy, LeavesOtherReasonsAlone)
+    {
+      EXPECT_FALSE(DcoAdaptersBusy("All tap-windows6 adapters on this system are currently in use or disabled."));
+      EXPECT_FALSE(DcoAdaptersBusy(""));
+    }
+
   } // namespace test
 } // namespace openvpn_dart

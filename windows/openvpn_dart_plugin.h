@@ -37,7 +37,7 @@ namespace openvpn_dart
 
     private:
         // OpenVPN process management
-        void StartVPN(const std::string &config);
+        void StartVPN(const std::string &config, bool allow_dco = true);
         void StopVPN();
         void MonitorVPNStatus();
         // Stops the monitor thread and waits for it to end, without sitting
@@ -49,8 +49,9 @@ namespace openvpn_dart
 
         // TAP driver management
         bool IsTAPDriverInstalled();
+        bool HasTapAdapter();
         bool InstallTAPDriver();
-        void EnsureTAPDriver();
+        void EnsureTAPDriver(bool require_tap_adapter = false);
         std::string GetTAPAdapterName();
 
         // Windows version and driver detection

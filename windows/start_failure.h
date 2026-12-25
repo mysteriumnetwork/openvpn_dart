@@ -73,6 +73,12 @@ namespace openvpn_dart
         return message.substr(0, kMaxMessageLength);
     }
 
+    inline bool DcoAdaptersBusy(const std::string &reason)
+    {
+        return reason.find("All ovpn-dco adapters on this system are currently in use or disabled") !=
+               std::string::npos;
+    }
+
 } // namespace openvpn_dart
 
 #endif // FLUTTER_PLUGIN_OPENVPN_DART_START_FAILURE_H_
