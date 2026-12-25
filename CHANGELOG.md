@@ -19,6 +19,10 @@
   installed.
 
 ### Fixed
+- **Windows 11: `connect()` failed every time another VPN app held the ovpn-dco adapters.**
+  OpenVPN exited with `All ovpn-dco adapters on this system are currently in use or disabled.`
+  Such a start is now made again with TAP-Windows6, which is installed first if it is missing. A
+  Wintun adapter no longer passes for a TAP one: OpenVPN is never started on Wintun here.
 - **Windows: errors reached Dart garbled or cut short.** Flutter builds plugins with
   `_HAS_EXCEPTIONS=0`, where `std::runtime_error` keeps only a pointer to the string it was built
   from, and that string was freed before the message was read. `connect()` failed with text such as

@@ -419,8 +419,12 @@ namespace openvpn_dart
       OutputDebugStringA("Using DCO driver (built-in for Windows 11)");
       return true;
     }
+    return HasTapAdapter();
+  }
 
-    // Check if TAP adapter exists in network adapters
+  // Wintun does not count: OpenVPN is only ever started on ovpn-dco or tap-windows6.
+  bool OpenVpnDartPlugin::HasTapAdapter()
+  {
     HKEY hKey;
     if (RegOpenKeyExA(HKEY_LOCAL_MACHINE,
                       "SYSTEM\\CurrentControlSet\\Control\\Class\\{4D36E972-E325-11CE-BFC1-08002BE10318}",
@@ -444,8 +448,7 @@ namespace openvpn_dart
                                (LPBYTE)component_id, &size) == ERROR_SUCCESS)
           {
             std::string comp(component_id);
-            if (comp.find("tap0901") != std::string::npos ||
-                comp.find("wintun") != std::string::npos)
+            if (comp.find("tap0901") != std::string::npos)
             {
               RegCloseKey(subkey);
               RegCloseKey(hKey);
@@ -535,7 +538,7 @@ namespace openvpn_dart
     // Give Windows a moment to register the driver
     Sleep(2000);
 
-    bool installed = IsTAPDriverInstalled();
+    bool installed = HasTapAdapter();
     if (installed)
     {
       OutputDebugStringA("TAP driver verified: Successfully installed and detected");
@@ -670,11 +673,11 @@ namespace openvpn_dart
     return false;
   }
 
-  void OpenVpnDartPlugin::EnsureTAPDriver()
+  void OpenVpnDartPlugin::EnsureTAPDriver(bool require_tap_adapter)
   {
     OutputDebugStringA("=== Checking TAP Driver ===");
 
-    if (IsTAPDriverInstalled())
+    if (require_tap_adapter ? HasTapAdapter() : IsTAPDriverInstalled())
     {
       OutputDebugStringA("TAP driver is already installed");
       return;
@@ -716,12 +719,6 @@ namespace openvpn_dart
       }
 
       throw PluginError(error_msg);
-    }
-
-    // Verify installation succeeded
-    if (!IsTAPDriverInstalled())
-    {
-      throw PluginError("TAP driver installation completed but driver not detected. Please restart your computer and try again.");
     }
 
     OutputDebugStringA("TAP driver installed successfully");
@@ -1004,7 +1001,7 @@ namespace openvpn_dart
     }
   }
 
-  void OpenVpnDartPlugin::StartVPN(const std::string &config)
+  void OpenVpnDartPlugin::StartVPN(const std::string &config, bool allow_dco)
   {
     OutputDebugStringA(("StartVPN called with config length: " + std::to_string(config.length())).c_str());
 
@@ -1146,14 +1143,14 @@ namespace openvpn_dart
     // Windows 11 has security features that can block TAP-Windows6
     // DCO (ovpn-dco) is kernel-integrated and compatible with Windows 11 security
     bool isWin11 = IsWindows11OrGreater();
-    bool dcoSupported = SupportsDCO();
+    const bool use_dco = allow_dco && isWin11 && SupportsDCO();
 
-    if (isWin11 && dcoSupported)
+    if (use_dco)
     {
       command_line += " --windows-driver ovpn-dco";
       OutputDebugStringA("Windows 11 with DCO: Using ovpn-dco driver");
     }
-    else if (isWin11 && !dcoSupported)
+    else if (isWin11 && allow_dco)
     {
       // Windows 11 without DCO - this may fail due to security features
       command_line += " --windows-driver tap-windows6";
@@ -1163,7 +1160,7 @@ namespace openvpn_dart
     else
     {
       command_line += " --windows-driver tap-windows6";
-      OutputDebugStringA("Windows 10: Using TAP-Windows6 driver");
+      OutputDebugStringA("Using TAP-Windows6 driver");
     }
 
     OutputDebugStringA(("Starting OpenVPN with command: " + command_line).c_str());
@@ -1270,6 +1267,7 @@ namespace openvpn_dart
       std::ifstream log_file(log_file_path_);
       const std::string log{std::istreambuf_iterator<char>(log_file),
                             std::istreambuf_iterator<char>()};
+      log_file.close();
       std::string reason = FailureReason(log);
       if (reason.empty())
       {
@@ -1291,6 +1289,14 @@ namespace openvpn_dart
       pipe_read_ = nullptr;
       pipe_write_ = nullptr;
       process_handle_ = nullptr;
+
+      // Another VPN app holds the ovpn-dco adapters; TAP-Windows6 can still be had.
+      if (use_dco && DcoAdaptersBusy(reason))
+      {
+        EnsureTAPDriver(true);
+        StartVPN(config, false);
+        return;
+      }
       throw PluginError(exit_msg);
     }
 
