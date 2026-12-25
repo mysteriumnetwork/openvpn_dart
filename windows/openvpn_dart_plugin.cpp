@@ -1,5 +1,6 @@
 #include "openvpn_dart_plugin.h"
 #include "bundled_files.h"
+#include "plugin_error.h"
 #include "start_failure.h"
 
 #include <flutter/method_channel.h>
@@ -690,7 +691,7 @@ namespace openvpn_dart
       // Verify extraction succeeded
       if (!std::filesystem::exists(installer_path))
       {
-        throw std::runtime_error("TAP installer not found even after extraction: " + installer_path);
+        throw PluginError("TAP installer not found even after extraction: " + installer_path);
       }
     }
 
@@ -714,13 +715,13 @@ namespace openvpn_dart
         error_msg += " Please run the application as Administrator and try again.";
       }
 
-      throw std::runtime_error(error_msg);
+      throw PluginError(error_msg);
     }
 
     // Verify installation succeeded
     if (!IsTAPDriverInstalled())
     {
-      throw std::runtime_error("TAP driver installation completed but driver not detected. Please restart your computer and try again.");
+      throw PluginError("TAP driver installation completed but driver not detected. Please restart your computer and try again.");
     }
 
     OutputDebugStringA("TAP driver installed successfully");
@@ -987,7 +988,7 @@ namespace openvpn_dart
       {
         if (!EnsureOpenVPNFiles())
         {
-          throw std::runtime_error("Failed to extract the bundled OpenVPN");
+          throw PluginError("Failed to extract the bundled OpenVPN");
         }
         EnsureTAPDriver();
         result->Success(flutter::EncodableValue(true));
@@ -1010,18 +1011,18 @@ namespace openvpn_dart
     // Validate input
     if (config.empty())
     {
-      throw std::invalid_argument("OpenVPN configuration cannot be empty");
+      throw PluginError("OpenVPN configuration cannot be empty");
     }
 
     if (config.length() > 1024 * 1024) // 1MB limit
     {
-      throw std::invalid_argument("OpenVPN configuration too large (> 1MB)");
+      throw PluginError("OpenVPN configuration too large (> 1MB)");
     }
 
     // Without one of its DLLs OpenVPN exits with a bare code and no reason.
     if (!EnsureOpenVPNFiles())
     {
-      throw std::runtime_error("the bundled OpenVPN files are missing");
+      throw PluginError("the bundled OpenVPN files are missing");
     }
 
     // Ensure previous connection is fully stopped.
@@ -1061,7 +1062,7 @@ namespace openvpn_dart
     }
     catch (const std::filesystem::filesystem_error &e)
     {
-      throw std::runtime_error("Failed to create config directory: " + std::string(e.what()));
+      throw PluginError("Failed to create config directory: " + std::string(e.what()));
     }
 
     config_file_path_ = (temp_dir / "client.ovpn").string();
@@ -1080,13 +1081,13 @@ namespace openvpn_dart
       std::ofstream config_file(config_file_path_, std::ios::out | std::ios::trunc);
       if (!config_file.is_open())
       {
-        throw std::runtime_error("Failed to open config file for writing: " + config_file_path_);
+        throw PluginError("Failed to open config file for writing: " + config_file_path_);
       }
 
       config_file << config;
       if (!config_file)
       {
-        throw std::runtime_error("Failed to write config data to file");
+        throw PluginError("Failed to write config data to file");
       }
 
       config_file.close();
@@ -1094,7 +1095,7 @@ namespace openvpn_dart
     }
     catch (const std::exception &e)
     {
-      throw std::runtime_error("Error writing config file: " + std::string(e.what()));
+      throw PluginError("Error writing config file: " + std::string(e.what()));
     }
 
     // Clean up any existing pipes
@@ -1118,7 +1119,7 @@ namespace openvpn_dart
     if (!CreatePipe(&pipe_read_, &pipe_write_, &sa, 0))
     {
       DWORD error = GetLastError();
-      throw std::runtime_error("Failed to create pipe. Error: " + std::to_string(error));
+      throw PluginError("Failed to create pipe. Error: " + std::to_string(error));
     }
 
     if (!SetHandleInformation(pipe_read_, HANDLE_FLAG_INHERIT, 0))
@@ -1128,7 +1129,7 @@ namespace openvpn_dart
       CloseHandle(pipe_write_);
       pipe_read_ = nullptr;
       pipe_write_ = nullptr;
-      throw std::runtime_error("Failed to set pipe handle information. Error: " + std::to_string(error));
+      throw PluginError("Failed to set pipe handle information. Error: " + std::to_string(error));
     }
 
     // Prepare command line with detailed logging
@@ -1233,7 +1234,7 @@ namespace openvpn_dart
       CloseHandle(pipe_write_);
       pipe_read_ = nullptr;
       pipe_write_ = nullptr;
-      throw std::runtime_error(error_msg);
+      throw PluginError(error_msg);
     }
 
     // Tied to the app from here on. Windows closes the job handle when the app
@@ -1290,7 +1291,7 @@ namespace openvpn_dart
       pipe_read_ = nullptr;
       pipe_write_ = nullptr;
       process_handle_ = nullptr;
-      throw std::runtime_error(exit_msg);
+      throw PluginError(exit_msg);
     }
 
     // Update status and send to Flutter immediately

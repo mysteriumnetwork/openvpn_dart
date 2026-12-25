@@ -21,6 +21,7 @@ list(APPEND PLUGIN_SOURCES
   "openvpn_dart_plugin.cpp"
   "openvpn_dart_plugin.h"
   "bundled_files.h"
+  "plugin_error.h"
   "start_failure.h"
   "stop_signal.h"
 )
@@ -93,6 +94,7 @@ FetchContent_MakeAvailable(googletest)
 add_executable(${TEST_RUNNER}
   test/bundled_files_test.cpp
   test/openvpn_dart_plugin_test.cpp
+  test/plugin_error_test.cpp
   test/start_failure_test.cpp
   test/stop_signal_test.cpp
   ${PLUGIN_SOURCES}

@@ -19,6 +19,11 @@
   installed.
 
 ### Fixed
+- **Windows: errors reached Dart garbled or cut short.** Flutter builds plugins with
+  `_HAS_EXCEPTIONS=0`, where `std::runtime_error` keeps only a pointer to the string it was built
+  from, and that string was freed before the message was read. `connect()` failed with text such as
+  `OpenVPN failed to start: ?`, or with the start of OpenVPN's reason overwritten. The plugin's
+  errors now hold their own message.
 - **Windows: OpenVPN did not start in an app packaged as MSIX.** `connect()` failed with `OpenVPN
   failed to start` and the TAP driver was not installed. Windows keeps what a packaged app writes to
   `%LOCALAPPDATA%` in the package's own folder and shows it at the usual path to that app alone, so
